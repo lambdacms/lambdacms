@@ -35,7 +35,7 @@ class PageHeadProperties res where
     googlePlus :: res -> [(Text, Text)]
     googlePlus _ = []
 
-    pageHeadTags :: LambdaCmsAdmin master => res -> WidgetT master IO ()
+    pageHeadTags :: LambdaCmsAdmin master => res -> WidgetFor master ()
     pageHeadTags res = toWidgetHead $(hamletFile "templates/pagehead.hamlet")
       where
         robotsText :: Maybe Text

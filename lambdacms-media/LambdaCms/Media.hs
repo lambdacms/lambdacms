@@ -14,5 +14,5 @@ import           LambdaCms.Media.Handler.Media as Export
 import           LambdaCms.Media.Import
 import           LambdaCms.Media.Models        as Export
 
-instance LambdaCmsMedia master => YesodSubDispatch MediaAdmin (HandlerT master IO) where
+instance LambdaCmsMedia master => YesodSubDispatch MediaAdmin master where
     yesodSubDispatch = $(mkYesodSubDispatch resourcesMediaAdmin)

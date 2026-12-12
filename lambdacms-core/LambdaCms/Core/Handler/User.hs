@@ -49,8 +49,8 @@ accountSettingsForm :: LambdaCmsAdmin master
                     -> S.Set (Roles master)
                     -> Maybe CoreMessage
                     -> Html
-                    -> MForm (HandlerT master IO)
-                             (FormResult (User, [Roles master]), WidgetT master IO ())
+                    -> MForm (HandlerFor master)
+                             (FormResult (User, [Roles master]), WidgetFor master ())
 accountSettingsForm user roles mlabel extra = do
     maRoles <- lift mayAssignRoles
     -- User fields
@@ -127,7 +127,7 @@ validateUserToken user token = case userToken user of
 sendAccountActivationToken :: Entity User -> CoreHandler ()
 sendAccountActivationToken (Entity userId user) = case userToken user of
     Just token ->
-        lift $ sendMailToUser user "Account activation"
+        liftHandler $ sendMailToUser user "Account activation"
             $(hamletFile "templates/mail/activation-text.hamlet")
             $(hamletFile "templates/mail/activation-html.hamlet")
     Nothing -> error "No activation token found"
@@ -136,7 +136,7 @@ sendAccountActivationToken (Entity userId user) = case userToken user of
 sendAccountResetToken :: Entity User -> CoreHandler ()
 sendAccountResetToken (Entity userId user) = case userToken user of
     Just token ->
-        lift $ sendMailToUser user "Account password reset"
+        liftHandler $ sendMailToUser user "Account password reset"
             $(hamletFile "templates/mail/reset-text.hamlet")
             $(hamletFile "templates/mail/reset-html.hamlet")
     Nothing -> error "No reset token found"
@@ -149,7 +149,7 @@ sendMailToUser :: LambdaCmsAdmin master
                -> Text
                -> ((Route master -> [(Text, Text)] -> Text) -> Html)
                -> ((Route master -> [(Text, Text)] -> Text) -> Html)
-               -> HandlerT master IO ()
+               -> HandlerFor master ()
 sendMailToUser user subj ttemp htemp = do
     text <- getRenderedTemplate ttemp
     html <- getRenderedTemplate htemp
@@ -171,7 +171,7 @@ sendMailToUser user subj ttemp htemp = do
 getUserAdminIndexR :: CoreHandler Html
 getUserAdminIndexR = do
     timeNow <- liftIO getCurrentTime
-    lift $ do
+    liftHandler $ do
       can <- getCan
       (users' :: [Entity User]) <- runDB $ selectList [UserDeletedAt ==. Nothing] []
       users <- mapM (\user -> do
@@ -187,7 +187,7 @@ getUserAdminIndexR = do
 getUserAdminNewR :: CoreHandler Html
 getUserAdminNewR = do
     eu <- liftIO emptyUser
-    lift $ do
+    liftHandler $ do
         can <- getCan
         drs <- defaultRoles
         (formWidget, enctype) <- generateFormPost $
@@ -200,18 +200,18 @@ getUserAdminNewR = do
 postUserAdminNewR :: CoreHandler Html
 postUserAdminNewR = do
     eu <- liftIO emptyUser
-    drs <- lift defaultRoles
-    ((formResult, formWidget), enctype) <- lift . runFormPost $
+    drs <- liftHandler defaultRoles
+    ((formResult, formWidget), enctype) <- liftHandler . runFormPost $
         accountSettingsForm eu drs (Just Msg.Create)
     case formResult of
         FormSuccess (user, roles) -> do
-            userId <- lift $ runDB $ insert user
-            lift $ setUserRoles userId (S.fromList roles)
+            userId <- liftHandler $ runDB $ insert user
+            liftHandler $ setUserRoles userId (S.fromList roles)
             sendAccountActivationToken (Entity userId user)
-            lift $ logUser user >>= logAction
-            lift $ setMessageI Msg.SuccessCreate
-            redirectUltDest $ UserAdminR UserAdminIndexR
-        _ -> lift $ do
+            liftHandler $ logUser user >>= logAction
+            liftHandler $ setMessageI Msg.SuccessCreate
+            redirectUltDestSub $ UserAdminR UserAdminIndexR
+        _ -> liftHandler $ do
             can <- getCan
             adminLayout $ do
                 setTitleI Msg.NewUser
@@ -221,7 +221,7 @@ postUserAdminNewR = do
 getUserAdminEditR :: UserId -> CoreHandler Html
 getUserAdminEditR userId = do
     timeNow <- liftIO getCurrentTime
-    lift $ do
+    liftHandler $ do
         authId <- requireAuthId
         can <- getCan
         user <- runDB $ get404 userId
@@ -239,20 +239,20 @@ getUserAdminEditR userId = do
 patchUserAdminEditR :: UserId -> CoreHandler Html
 patchUserAdminEditR userId = do
     (user, timeNow, hrtLocale, urs) <- updateHelper userId
-    (pwFormWidget, pwEnctype) <- lift . generateFormPost $
+    (pwFormWidget, pwEnctype) <- liftHandler . generateFormPost $
         userChangePasswordForm Nothing (Just Msg.Change)
-    ((formResult, formWidget), enctype) <- lift . runFormPost $
+    ((formResult, formWidget), enctype) <- liftHandler . runFormPost $
         accountSettingsForm user urs (Just Msg.Save)
     case formResult of
         FormSuccess (updatedUser, updatedRoles) -> do
-            _ <- lift $ runDB $ update userId [ UserName  =. userName  updatedUser
+            _ <- liftHandler $ runDB $ update userId [ UserName  =. userName  updatedUser
                                               , UserEmail =. userEmail updatedUser
                                               ]
-            lift $ setUserRoles userId (S.fromList updatedRoles)
-            lift $ logUser user >>= logAction
-            lift $ setMessageI Msg.SuccessReplace
-            redirect $ UserAdminR $ UserAdminEditR userId
-        _ -> lift $ do
+            liftHandler $ setUserRoles userId (S.fromList updatedRoles)
+            liftHandler $ logUser user >>= logAction
+            liftHandler $ setMessageI Msg.SuccessReplace
+            redirectSub $ UserAdminR $ UserAdminEditR userId
+        _ -> liftHandler $ do
             authId <- requireAuthId
             can <- getCan
             adminLayout $ do
@@ -265,14 +265,14 @@ patchUserAdminEditR userId = do
 -- Store hashed passwords using `saltPass` from `Yesod.Auth.Email`.
 chpassUserAdminEditR :: UserId -> CoreHandler Html
 chpassUserAdminEditR userId = do
-    authId <- lift requireAuthId
+    authId <- liftHandler requireAuthId
     if userId == authId
         then do
             (user, timeNow, hrtLocale, urs) <- updateHelper userId
-            (formWidget, enctype) <- lift . generateFormPost $
+            (formWidget, enctype) <- liftHandler . generateFormPost $
                 accountSettingsForm user urs (Just Msg.Save)
             opw <- lookupPostParam "original-pw"
-            ((formResult, pwFormWidget), pwEnctype) <- lift . runFormPost $
+            ((formResult, pwFormWidget), pwEnctype) <- liftHandler . runFormPost $
                 userChangePasswordForm opw (Just Msg.Change)
             case formResult of
                 FormSuccess f -> do
@@ -285,12 +285,12 @@ chpassUserAdminEditR userId = do
                     function it was decided to default to this approach for now.
                     -}
                     saltedPassword <- liftIO . saltPass $ originalPassword f
-                    _ <- lift . runDB $
+                    _ <- liftHandler . runDB $
                         update userId [ UserPassword =. Just saltedPassword ]
-                    lift $ logUser user >>= logAction
-                    lift $ setMessageI Msg.SuccessChgPwd
-                    redirect $ UserAdminR $ UserAdminEditR userId
-                _ -> lift $ do
+                    liftHandler $ logUser user >>= logAction
+                    liftHandler $ setMessageI Msg.SuccessChgPwd
+                    redirectSub $ UserAdminR $ UserAdminEditR userId
+                _ -> liftHandler $ do
                     can <- getCan
                     adminLayout $ do
                         setTitleI . Msg.EditUser $ userName user
@@ -299,68 +299,66 @@ chpassUserAdminEditR userId = do
 
 -- | Helper function to get data required for some DB updates operations in
 -- handlers.  Removes code duplication.
-updateHelper :: forall (t :: (* -> *) -> * -> *) site.
-                ( MonadTrans t, MonadIO (t (HandlerT site IO))
-                , LambdaCmsAdmin site )
+updateHelper :: LambdaCmsAdmin site
              => Key User
-             -> t (HandlerT site IO)
+             -> SubHandlerFor CoreAdmin site
                   (User, UTCTime, HumanTimeLocale, S.Set (Roles site))
 updateHelper userId = do
-    user      <- lift . runDB $ get404 userId
+    user      <- liftHandler . runDB $ get404 userId
     timeNow   <- liftIO getCurrentTime
-    hrtLocale <- lift lambdaCmsHumanTimeLocale
-    roles     <- lift $ getUserRoles userId
+    hrtLocale <- liftHandler lambdaCmsHumanTimeLocale
+    roles     <- liftHandler $ getUserRoles userId
     return (user, timeNow, hrtLocale, roles)
 
 -- | Request a user's password to be reset.
 rqpassUserAdminEditR :: UserId -> CoreHandler Html
 rqpassUserAdminEditR userId = do
-    user' <- lift . runDB $ get404 userId
+    user' <- liftHandler . runDB $ get404 userId
     token <- liftIO generateActivationToken
     let user = user'
                { userToken = Just token
                , userPassword = Nothing
                , userActive = False
                }
-    _ <- lift . runDB $ replace userId user
+    _ <- liftHandler . runDB $ replace userId user
     _ <- sendAccountResetToken (Entity userId user)
-    lift $ logUser user >>= logAction
-    lift $ setMessageI Msg.PasswordResetTokenSend
-    redirectUltDest . UserAdminR $ UserAdminEditR userId
+    liftHandler $ logUser user >>= logAction
+    liftHandler $ setMessageI Msg.PasswordResetTokenSend
+    redirectUltDestSub . UserAdminR $ UserAdminEditR userId
 
 -- | Deactivate a user.
 deactivateUserAdminEditR :: UserId -> CoreHandler Html
 deactivateUserAdminEditR userId = do
-    user' <- lift . runDB $ get404 userId
+    user' <- liftHandler . runDB $ get404 userId
     case userToken user' of
         Nothing -> do
             let user = user' { userActive = False }
 
-            _ <- lift . runDB $ replace userId user
-            lift $ logUser user >>= logAction
-            lift $ setMessageI Msg.UserDeactivated
-        _ -> lift $ setMessageI Msg.UserStillPending
-    redirectUltDest . UserAdminR $ UserAdminEditR userId
+            _ <- liftHandler . runDB $ replace userId user
+            liftHandler $ logUser user >>= logAction
+            liftHandler $ setMessageI Msg.UserDeactivated
+        _ -> liftHandler $ setMessageI Msg.UserStillPending
+    redirectUltDestSub . UserAdminR $ UserAdminEditR userId
 
 -- | Activate a user.
 activateUserAdminEditR :: UserId -> CoreHandler Html
 activateUserAdminEditR userId = do
-    user' <- lift . runDB $ get404 userId
+    user' <- liftHandler . runDB $ get404 userId
     case userToken user' of
         Nothing -> do
             let user = user' { userActive = True }
 
-            _ <- lift . runDB $ replace userId user
-            lift $ logUser user >>= logAction
-            lift $ setMessageI Msg.UserActivated
-        _ -> lift $ setMessageI Msg.UserStillPending
-    redirectUltDest . UserAdminR $ UserAdminEditR userId
+            _ <- liftHandler . runDB $ replace userId user
+            liftHandler $ logUser user >>= logAction
+            liftHandler $ setMessageI Msg.UserActivated
+        _ -> liftHandler $ setMessageI Msg.UserStillPending
+    redirectUltDestSub . UserAdminR $ UserAdminEditR userId
 
 -- | Delete an existing user.
 -- TODO: Don\'t /actually/ delete the DB record!
 deleteUserAdminEditR :: UserId -> CoreHandler Html
 deleteUserAdminEditR userId = do
-    lift $ do
+    liftHandler $ do
         user' <- runDB $ get404 userId
         timeNow <- liftIO getCurrentTime
         uuid <- liftIO generateUUID
@@ -375,52 +373,52 @@ deleteUserAdminEditR userId = do
         _ <- runDB $ replace userId user
         logAction =<< logUser user
         setMessageI Msg.SuccessDelete
-    redirectUltDest $ UserAdminR UserAdminIndexR
+    redirectUltDestSub $ UserAdminR UserAdminIndexR
 
 -- | Active an account by emailed activation link.
 getUserAdminActivateR :: UserId -> Text -> CoreHandler Html
 getUserAdminActivateR userId token = do
-    user <- lift . runDB $ get404 userId
+    user <- liftHandler . runDB $ get404 userId
     case validateUserToken user token of
         Just True -> do
-            (pwFormWidget, pwEnctype) <- lift . generateFormPost $
+            (pwFormWidget, pwEnctype) <- liftHandler . generateFormPost $
                 userChangePasswordForm Nothing (Just Msg.Save)
-            lift . adminAuthLayout $ do
+            liftHandler . adminAuthLayout $ do
                 setTitle . toHtml $ userName user
                 $(widgetFile "user/activate")
-        Just False -> lift . adminAuthLayout $ do
+        Just False -> liftHandler . adminAuthLayout $ do
             setTitleI Msg.TokenMismatch
             $(widgetFile "user/tokenmismatch")
-        Nothing -> lift . adminAuthLayout $ do
+        Nothing -> liftHandler . adminAuthLayout $ do
             setTitleI Msg.AccountAlreadyActivated
             $(widgetFile "user/account-already-activated")
 
 -- | Process a password change by password-reset-link email.
 postUserAdminActivateR :: UserId -> Text -> CoreHandler Html
 postUserAdminActivateR userId token = do
-    user <- lift . runDB $ get404 userId
+    user <- liftHandler . runDB $ get404 userId
     case validateUserToken user token of
         Just True -> do
             opw <- lookupPostParam "original-pw"
-            ((formResult, pwFormWidget), pwEnctype) <- lift . runFormPost $
+            ((formResult, pwFormWidget), pwEnctype) <- liftHandler . runFormPost $
                 userChangePasswordForm opw (Just Msg.Save)
             case formResult of
                 FormSuccess f -> do
-                    _ <- lift . runDB $
+                    _ <- liftHandler . runDB $
                         update userId [ UserPassword =. Just (originalPassword f)
                                       , UserToken    =. Nothing
                                       , UserActive   =. True
                                       ]
-                    lift $ setMessageI Msg.ActivationSuccess
-                    lift . setCreds False $
+                    liftHandler $ setMessageI Msg.ActivationSuccess
+                    liftHandler . setCreds False $
                         Creds "lambdacms-token-activation" (userEmail user) []
-                    redirect AdminHomeR
-                _ -> lift . adminAuthLayout $ do
+                    redirectSub $ AdminHomeR
+                _ -> liftHandler . adminAuthLayout $ do
                         setTitle . toHtml $ userName user
                         $(widgetFile "user/activate")
-        Just False -> lift . adminAuthLayout $ do
+        Just False -> liftHandler . adminAuthLayout $ do
             setTitleI Msg.TokenMismatch
             $(widgetFile "user/tokenmismatch")
-        Nothing -> lift . adminAuthLayout $ do
+        Nothing -> liftHandler . adminAuthLayout $ do
             setTitleI Msg.AccountAlreadyActivated
             $(widgetFile "user/account-already-activated")

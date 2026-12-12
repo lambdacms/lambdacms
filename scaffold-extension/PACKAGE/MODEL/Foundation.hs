@@ -28,9 +28,9 @@ mkYesodSubData "%MODEL%Admin" $(parseRoutesFile "config/routes")
 instance %PACKAGE%%MODEL% master => RenderMessage master %MODEL%Message where
     renderMessage = render%MODEL%Message
 
-type %MODEL%Handler a = forall master. %PACKAGE%%MODEL% master => HandlerT %MODEL%Admin (HandlerT master IO) a
+type %MODEL%Handler a = forall master. %PACKAGE%%MODEL% master => SubHandlerFor %MODEL%Admin master a
 
-type %MODEL%Form x = forall master. %PACKAGE%%MODEL% master => Html -> MForm (HandlerT master IO) (FormResult x, WidgetT master IO ())
+type %MODEL%Form x = forall master. %PACKAGE%%MODEL% master => Html -> MForm (HandlerFor master) (FormResult x, WidgetFor master ())
 
 class LambdaCmsAdmin master => %PACKAGE%%MODEL% master where
     %LCC_MODEL%R :: Route %MODEL%Admin -> Route master
@@ -61,7 +61,7 @@ translate%MODEL%Logs :: forall b master.
 translate%MODEL%Logs y msg e = map (id &&& messageFor) $ renderLanguages y
     where messageFor lang = renderMessage y [lang] . msg $ %LCC_MODEL%Title e
 
-log%MODEL% :: %PACKAGE%%MODEL% master => %MODEL% -> HandlerT master IO [(Text, Text)]
+log%MODEL% :: %PACKAGE%%MODEL% master => %MODEL% -> HandlerFor master [(Text, Text)]
 log%MODEL% %LCC_MODEL% = do
     y <- getYesod
     method <- waiRequest >>= return . requestMethod

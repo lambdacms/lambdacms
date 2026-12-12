@@ -12,8 +12,8 @@ description:        The %LC_MODEL% extension, to be used with LambdaCms.
 stability:          alpha
 category:           web
 build-type:         Simple
-cabal-version:      >= 1.18
-tested-with:        GHC >= 7.10
+cabal-version:      1.18
+tested-with:        GHC == 9.10.3
 extra-doc-files:    README.md
 extra-source-files: templates/edit.hamlet
                   , templates/index.hamlet

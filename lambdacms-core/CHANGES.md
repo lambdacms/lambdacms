@@ -4,6 +4,11 @@ Change log
 #### dev
 * ...
 
+#### 0.4.0.0
+* Update to Stackage LTS 24 (GHC 9.10, Yesod 1.6, persistent 2.17)
+* Breaking: `HandlerT`/`WidgetT` types replaced by `HandlerFor`, `SubHandlerFor`, `WidgetFor`
+* Add `redirectSub` and `redirectUltDestSub` helpers for subsite handlers
+
 #### 0.3.1.2
 * Export Models module
 

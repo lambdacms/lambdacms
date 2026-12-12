@@ -12,7 +12,7 @@ import           Yesod.Auth             (requireAuthId)
 
 -- | The home of the admin section, displaying a dashboard like page.
 getAdminHomeR :: CoreHandler Html
-getAdminHomeR = lift $ do
+getAdminHomeR = liftHandler $ do
     can <- getCan
     authId <- requireAuthId
 

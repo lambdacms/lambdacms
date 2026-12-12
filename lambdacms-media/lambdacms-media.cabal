@@ -1,5 +1,5 @@
 name:               lambdacms-media
-version:            0.4.0.0
+version:            0.5.0.0
 license:            MIT
 license-file:       LICENSE
 author:             Mats Rietdijk, Cies Breijs
@@ -13,8 +13,8 @@ description:        LambdaCms is a Content Management System (CMS) in Haskell
 stability:          alpha
 category:           Web
 build-type:         Simple
-cabal-version:      >= 1.18
-tested-with:        GHC >= 7.10
+cabal-version:      1.18
+tested-with:        GHC == 9.10.3
 extra-source-files: README.md
                   , CHANGES.md
                   , templates/*.hamlet
@@ -40,7 +40,7 @@ library
   build-depends:    base                    >= 4.3      && < 5
                   , yesod
                   , yesod-form
-                  , lambdacms-core          >= 0.2      && < 0.4
+                  , lambdacms-core          >= 0.4      && < 0.5
                   , persistent
                   , text
                   , time

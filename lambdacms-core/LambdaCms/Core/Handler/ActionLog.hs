@@ -17,8 +17,8 @@ import           Data.String
 import           Data.Text
 import           Data.Time.Clock
 import           Data.Time.Format.Human
-import           Database.Esqueleto     ((^.))
-import qualified Database.Esqueleto     as E
+import           Database.Esqueleto.Legacy ((^.))
+import qualified Database.Esqueleto.Legacy as E
 import           LambdaCms.Core.Import
 import qualified LambdaCms.Core.Message as Msg
 import           Network.Wai
@@ -55,11 +55,11 @@ getActionLogAdminJson :: Maybe UserId -> CoreHandler TypedContent
 getActionLogAdminJson mUserId = selectRep . provideRep $ do
     (limit, offset) <- getFilters
     lang            <- getCurrentLang
-    can             <- lift getCan
-    y               <- lift getYesod
+    can             <- liftHandler getCan
+    y               <- liftHandler getYesod
     req             <- waiRequest
     timeNow         <- liftIO getCurrentTime
-    hrtLocale       <- lift lambdaCmsHumanTimeLocale
+    hrtLocale       <- liftHandler lambdaCmsHumanTimeLocale
     let renderUrl = flip (yesodRender y (resolveApproot y req)) []
         toAgo     = humanReadableTimeI18N' hrtLocale timeNow
     logs      <- getActionLogs mUserId limit offset lang
@@ -72,7 +72,7 @@ getActionLogs :: Maybe UserId
               -> Text
               -> CoreHandler [(Entity ActionLog, Entity User)]
 getActionLogs mUserId limit offset lang = do
-    logs <- lift $ runDB
+    logs <- liftHandler $ runDB
             $ E.select
             $ E.from $ \(log' `E.InnerJoin` user) -> do
                 E.on $ log' ^. ActionLogUserId E.==. user ^. UserId
@@ -110,7 +110,7 @@ resolveApproot master req =
 getCurrentLang :: CoreHandler Text
 getCurrentLang = do
     langs <- languages
-    y <- lift getYesod
+    y <- liftHandler getYesod
     return . firstOr "en" $ langs `intersect` (renderLanguages y)
 
 getFilters :: CoreHandler (Int64, Int64)
@@ -118,10 +118,10 @@ getFilters = do
     mLimitText  <- lookupGetParam "limit"
     mOffsetText <- lookupGetParam "offset"
     case (defaultTo 10 mLimitText, defaultTo 0 mOffsetText) of
-        (Left  _    , Left _      ) -> lift $ invalidArgsI [ Msg.InvalidLimit
+        (Left  _    , Left _      ) -> liftHandler $ invalidArgsI [ Msg.InvalidLimit
                                                            , Msg.InvalidOffset ]
-        (Left  _    , _           ) -> lift $ invalidArgsI [ Msg.InvalidLimit ]
-        (_          , Left _      ) -> lift $ invalidArgsI [ Msg.InvalidOffset ]
+        (Left  _    , _           ) -> liftHandler $ invalidArgsI [ Msg.InvalidLimit ]
+        (_          , Left _      ) -> liftHandler $ invalidArgsI [ Msg.InvalidOffset ]
         (Right limit, Right offset) -> return (limit, offset)
     where
         defaultTo d mText = maybe (Right d) id (readEither . unpack <$> mText)

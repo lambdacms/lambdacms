@@ -33,7 +33,7 @@ patchMediaAdminEditR   :: MediaId -> MediaHandler Html
 deleteMediaAdminEditR  :: MediaId -> MediaHandler Html
 patchMediaAdminRenameR :: MediaId -> MediaHandler Html
 
-getMediaAdminIndexR = lift $ do
+getMediaAdminIndexR = liftHandler $ do
     can <- getCan
     -- Following line needs +XFlexibleContexts in GHC 7.10+
     let indexItem file mroute = $(widgetFile "index_item")
@@ -42,7 +42,7 @@ getMediaAdminIndexR = lift $ do
         setTitleI Msg.MediaIndex
         $(widgetFile "index")
 
-getMediaAdminNewR = lift $ do
+getMediaAdminNewR = liftHandler $ do
     can <- getCan
     (fWidget, enctype) <- generateFormPost uploadForm
     adminLayout $ do
@@ -50,21 +50,21 @@ getMediaAdminNewR = lift $ do
         $(widgetFile "new")
 
 postMediaAdminNewR = do
-    ((results, fWidget), enctype) <- lift $ runFormPost uploadForm
+    ((results, fWidget), enctype) <- liftHandler $ runFormPost uploadForm
     case results of
         FormSuccess (fileF, nameF, labelF, descriptionF) -> do
             now <- liftIO getCurrentTime
             (location, ctype) <- upload fileF (unpack nameF)
-            _ <- lift . runDB . insert $ Media location ctype labelF descriptionF now
-            lift . setMessageI $ Msg.SaveSuccess labelF
-            redirect MediaAdminIndexR
-        _ -> lift $ do
+            _ <- liftHandler . runDB . insert $ Media location ctype labelF descriptionF now
+            liftHandler . setMessageI $ Msg.SaveSuccess labelF
+            redirectSub $ MediaAdminIndexR
+        _ -> liftHandler $ do
             can <- getCan
             adminLayout $ do
                 setTitleI Msg.NewMedia
                 $(widgetFile "new")
 
-getMediaAdminEditR fileId = lift $ do
+getMediaAdminEditR fileId = liftHandler $ do
     can <- getCan
     y <- getYesod
     let sr = unpack $ staticRoot y
@@ -76,14 +76,14 @@ getMediaAdminEditR fileId = lift $ do
         $(widgetFile "edit")
 
 patchMediaAdminEditR fileId = do
-    file <- lift . runDB $ get404 fileId
-    ((results, fWidget), enctype) <- lift . runFormPost $ mediaForm file
+    file <- liftHandler . runDB $ get404 fileId
+    ((results, fWidget), enctype) <- liftHandler . runFormPost $ mediaForm file
     case results of
         FormSuccess mf -> do
-            _ <- lift $ runDB $ update fileId [MediaLabel =. mediaLabel mf, MediaDescription =. mediaDescription mf]
-            lift . setMessageI $ Msg.UpdateSuccess (mediaLabel mf)
-            redirect $ MediaAdminEditR fileId
-        _ -> lift $ do
+            _ <- liftHandler $ runDB $ update fileId [MediaLabel =. mediaLabel mf, MediaDescription =. mediaDescription mf]
+            liftHandler . setMessageI $ Msg.UpdateSuccess (mediaLabel mf)
+            redirectSub $ MediaAdminEditR fileId
+        _ -> liftHandler $ do
             can <- getCan
             y <- getYesod
             let sr = unpack $ staticRoot y
@@ -93,34 +93,34 @@ patchMediaAdminEditR fileId = do
                 $(widgetFile "edit")
 
 deleteMediaAdminEditR fileId = do
-    file <- lift . runDB $ get404 fileId
+    file <- liftHandler . runDB $ get404 fileId
     isDeleted <- deleteMedia file fileId
     case isDeleted of
         True -> do
-            lift . setMessageI $ Msg.DeleteSuccess (mediaLabel file)
-            redirect MediaAdminIndexR
+            liftHandler . setMessageI $ Msg.DeleteSuccess (mediaLabel file)
+            redirectSub $ MediaAdminIndexR
         False -> do
-            lift . setMessageI $ Msg.DeleteFail (mediaLabel file)
-            redirect $ MediaAdminEditR fileId
+            liftHandler . setMessageI $ Msg.DeleteFail (mediaLabel file)
+            redirectSub $ MediaAdminEditR fileId
 
 patchMediaAdminRenameR fileId = do
-    file <- lift . runDB $ get404 fileId
-    ((results, rfWidget), rEnctype) <- lift . runFormPost . renameForm $ mediaBaseName file
+    file <- liftHandler . runDB $ get404 fileId
+    ((results, rfWidget), rEnctype) <- liftHandler . runFormPost . renameForm $ mediaBaseName file
     case results of
         FormSuccess nn
             | nn == (mediaBaseName file) -> do
-                lift $ setMessageI Msg.RenameSuccess
-                redirect $ MediaAdminEditR fileId
+                liftHandler $ setMessageI Msg.RenameSuccess
+                redirectSub $ MediaAdminEditR fileId
             | otherwise -> do
                 isRenamed <- renameMedia file fileId nn
                 case isRenamed of
                     True -> do
-                        lift $ setMessageI Msg.RenameSuccess
-                        redirect $ MediaAdminEditR fileId
+                        liftHandler $ setMessageI Msg.RenameSuccess
+                        redirectSub $ MediaAdminEditR fileId
                     False -> do
-                        lift $ setMessageI Msg.RenameFail
-                        redirect $ MediaAdminEditR fileId
-        _ -> lift $ do
+                        liftHandler $ setMessageI Msg.RenameFail
+                        redirectSub $ MediaAdminEditR fileId
+        _ -> liftHandler $ do
             can <- getCan
             y <- getYesod
             let sr = unpack $ staticRoot y
@@ -153,7 +153,7 @@ renameForm fp = renderBootstrap3 BootstrapBasicForm $
 
 upload :: FileInfo -> FilePath -> MediaHandler (FilePath, Text)
 upload f nn = do
-    y <- lift getYesod
+    y <- liftHandler getYesod
     let filename = unpack $ fileName f
         ctype = fileContentType f
         location = normalise $ (uploadDir y) </> (dropExtension nn) <.> (takeExtension filename)
@@ -164,7 +164,7 @@ upload f nn = do
 
 renameMedia :: Media -> MediaId -> Text -> MediaHandler Bool
 renameMedia mf fileId nn = do
-    y <- lift getYesod
+    y <- liftHandler getYesod
     let clocation = mediaLocation mf
         nlocation = replaceBaseName clocation $ unpack nn
         cpath = (staticDir y) </> clocation
@@ -173,13 +173,13 @@ renameMedia mf fileId nn = do
     case fileExists of
         True -> do
             liftIO $ renameFile (cpath) (npath)
-            _ <- lift . runDB $ update fileId [MediaLocation =. nlocation]
+            _ <- liftHandler . runDB $ update fileId [MediaLocation =. nlocation]
             return True
         False -> return False
 
 deleteMedia :: Media -> MediaId -> MediaHandler Bool
 deleteMedia mf fileId = do
-    y <- lift getYesod
+    y <- liftHandler getYesod
     let path = (staticDir y) </> (mediaLocation mf)
     fileExists <- liftIO $ doesFileExist path
     case fileExists of
@@ -189,7 +189,7 @@ deleteMedia mf fileId = do
             case fileStillExists of
               True -> return False
               False -> do
-                  _ <- lift . runDB $ delete fileId
+                  _ <- liftHandler . runDB $ delete fileId
                   return True
         False -> return True
 

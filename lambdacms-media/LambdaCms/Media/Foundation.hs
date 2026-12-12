@@ -33,9 +33,9 @@ mkYesodSubData "MediaAdmin" $(parseRoutesFile "config/routes")
 instance LambdaCmsMedia master => RenderMessage master MediaMessage where
     renderMessage = renderMediaMessage
 
-type MediaHandler a = forall master. LambdaCmsMedia master => HandlerT MediaAdmin (HandlerT master IO) a
+type MediaHandler a = forall master. LambdaCmsMedia master => SubHandlerFor MediaAdmin master a
 
-type MediaForm x = forall master. LambdaCmsMedia master => Html -> MForm (HandlerT master IO) (FormResult x, WidgetT master IO ())
+type MediaForm x = forall master. LambdaCmsMedia master => Html -> MForm (HandlerFor master) (FormResult x, WidgetFor master ())
 
 class LambdaCmsAdmin master => LambdaCmsMedia master where
     mediaR :: Route MediaAdmin -> Route master
@@ -63,7 +63,7 @@ defaultMediaAdminMenu tp = [ MenuItem (SomeMessage Msg.MenuMedia) (tp MediaAdmin
 attachedMaybeMedia :: LambdaCmsMedia master
                        => model
                        -> (model -> Maybe MediaId)
-                       -> HandlerT master IO (Maybe Media)
+                       -> HandlerFor master (Maybe Media)
 attachedMaybeMedia model getId = do
     case getId model of
         Just mfid -> runDB $ get mfid
@@ -72,7 +72,7 @@ attachedMaybeMedia model getId = do
 mediaSrc :: LambdaCmsMedia master => master -> Media -> FilePath
 mediaSrc y mf = (unpack $ staticRoot y) </> (mediaLocation mf)
 
-mediaImg :: LambdaCmsMedia master => Media -> [Text] -> [(Text, Text)] -> WidgetT master IO ()
+mediaImg :: LambdaCmsMedia master => Media -> [Text] -> [(Text, Text)] -> WidgetFor master ()
 mediaImg mf classes attrs = do
     y <- handlerToWidget getYesod
     [whamlet|<img src=#{mediaSrc y mf} class=#{T.unwords classes} *{attrs} alt=#{mediaLabel mf}>|]

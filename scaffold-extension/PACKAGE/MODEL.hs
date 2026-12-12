@@ -15,5 +15,5 @@ import %PACKAGE%.%MODEL%.Models            as Export
 import %PACKAGE%.%MODEL%.Handler.%MODEL%   as Export
 
 
-instance %PACKAGE%%MODEL% master => YesodSubDispatch %MODEL%Admin (HandlerT master IO) where
+instance %PACKAGE%%MODEL% master => YesodSubDispatch %MODEL%Admin master where
   yesodSubDispatch = $(mkYesodSubDispatch resources%MODEL%Admin)

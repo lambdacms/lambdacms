@@ -1,4 +1,6 @@
+{-# LANGUAGE TypeOperators              #-}
 {-# LANGUAGE FlexibleContexts      #-}
+{-# LANGUAGE GADTs                 #-}
 {-# LANGUAGE FlexibleInstances     #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE OverloadedStrings     #-}
@@ -13,7 +15,7 @@ module LambdaCms.Core.Foundation where
 
 import           Control.Arrow              ((&&&))
 import           Data.ByteString            (ByteString)
-import qualified Data.ByteString.Lazy.Char8 as LB (concat, toStrict)
+import qualified Data.ByteString.Lazy.Char8 as LB (concat, empty, toStrict)
 import           Data.List                  (find, sortBy)
 import           Data.Maybe                 (catMaybes, isJust)
 import           Data.Monoid                ((<>))
@@ -68,15 +70,15 @@ mkYesodSubData "CoreAdmin" $(parseRoutesFile "config/routes")
 instance LambdaCmsAdmin master => RenderMessage master CoreMessage where
   renderMessage = renderCoreMessage
 
--- | Alias for the fairly complex HandlerT type that allows persistent queries
+-- | Alias for the fairly complex SubHandlerFor type that allows persistent queries
 -- on the master's db connection.
 type CoreHandler a = forall master. LambdaCmsAdmin master
-                   => HandlerT CoreAdmin (HandlerT master IO) a
+                   => SubHandlerFor CoreAdmin master a
 
 -- | Alias for the fairly complex Form type.
 type CoreForm a = forall master. LambdaCmsAdmin master
                 => Html
-                -> MForm (HandlerT master IO) (FormResult a, WidgetT master IO ())
+                -> MForm (HandlerFor master) (FormResult a, WidgetFor master ())
 
 class ( YesodAuth master
       , AuthId master ~ Key User
@@ -107,15 +109,15 @@ class ( YesodAuth master
     type Roles master
 
     -- | Get all roles of a user as a Set.
-    getUserRoles :: Key User -> HandlerT master IO (Set (Roles master))
+    getUserRoles :: Key User -> HandlerFor master (Set (Roles master))
 
     -- | Replace the current roles of a user by the given Set.
-    setUserRoles :: Key User -> Set (Roles master) -> HandlerT master IO ()
+    setUserRoles :: Key User -> Set (Roles master) -> HandlerFor master ()
 
-    mayAssignRoles :: HandlerT master IO Bool
+    mayAssignRoles :: HandlerFor master Bool
 
     -- | Gives the default roles a user should have on create
-    defaultRoles :: HandlerT master IO (Set (Roles master))
+    defaultRoles :: HandlerFor master (Set (Roles master))
     defaultRoles = return S.empty
 
     -- | Authorize a request to perform an action.
@@ -154,17 +156,17 @@ class ( YesodAuth master
     adminTitle = SomeMessage Msg.LambdaCms
 
     -- | Gives a widget to use as the welcome banner on the admin dashboard
-    welcomeWidget :: Maybe (WidgetT master IO ())
+    welcomeWidget :: Maybe (WidgetFor master ())
     welcomeWidget = Just $ do
         Entity _ user <- handlerToWidget requireAuth
         messageRenderer <- getMessageRender
         $(widgetFile "admin-welcome")
 
     -- | Applies some form of layout to the contents of an admin section page.
-    adminLayout :: WidgetT master IO () -> HandlerT master IO Html
+    adminLayout :: WidgetFor master () -> HandlerFor master Html
     adminLayout = defaultAdminLayout
 
-    adminAuthLayout :: WidgetT master IO () -> HandlerT master IO Html
+    adminAuthLayout :: WidgetFor master () -> HandlerFor master Html
     adminAuthLayout  = defaultAdminAuthLayout
 
     authLogoR :: Route master
@@ -199,7 +201,7 @@ class ( YesodAuth master
     -- | A default way of (not) sending email: just print it to the stdout.
     -- See <https://github.com/lambdacms/lambdacms/blob/master/docs/implement-mail-deivery-method.md>
     -- for instructions on implementing a real delivery method.
-    lambdaCmsSendMail :: Mail -> HandlerT master IO ()
+    lambdaCmsSendMail :: Mail -> HandlerFor master ()
     lambdaCmsSendMail (Mail from tos ccs bccs headers parts) =
         liftIO . putStrLn . unpack $ "MAIL"
             <> "\n  From: "        <> (address from)
@@ -213,22 +215,26 @@ class ( YesodAuth master
         where
             subject = Data.Text.concat . map snd $ filter (\(k,_) -> k == "Subject") headers
             attachment :: Text
-            attachment = intercalate ", " . catMaybes . map (partFilename) $
-                concatMap (filter (isJust . partFilename)) parts
+            attachment = intercalate ", " . catMaybes . map (attachmentName . partDisposition) $
+                Prelude.concat parts
+            attachmentName (AttachmentDisposition n) = Just n
+            attachmentName _                         = Nothing
             htmlBody = getFromParts "text/html; charset=utf-8"
             plainBody = getFromParts "text/plain; charset=utf-8"
-            getFromParts x = decodeUtf8 . LB.toStrict . LB.concat . map partContent $
+            getFromParts x = decodeUtf8 . LB.toStrict . LB.concat . map (contentBytes . partContent) $
                 concatMap (filter ((==) x . partType)) parts
+            contentBytes (PartContent b) = b
+            contentBytes (NestedParts _) = LB.empty
             maddress = intercalate ", " . map (address)
             address (Address n e) = let e' = "<" <> e <> ">" in case n of
                 Just n' -> n' <> " " <> e'
                 Nothing -> e'
 
 -- | Ensures the admin user's lastLogin property is updated with logging in.
-authenticateByLambdaCms :: LambdaCmsAdmin master
+authenticateByLambdaCms :: (MonadHandler m, HandlerSite m ~ master, LambdaCmsAdmin master)
                         => Creds master
-                        -> HandlerT master IO (AuthenticationResult master)
-authenticateByLambdaCms creds = runDB $ do
+                        -> m (AuthenticationResult master)
+authenticateByLambdaCms creds = liftHandler . runDB $ do
     user <- getBy $ UniqueAuth (credsIdent creds) True
     case user of
         Just (Entity uid _) -> do
@@ -241,9 +247,9 @@ authenticateByLambdaCms creds = runDB $ do
 -- request to the admin interface) that admin users are required to have
 -- an active account.
 -- TODO: Provide a bit more feedback then the standard 404 page when denying access.
-lambdaCmsMaybeAuthId :: LambdaCmsAdmin master
-                     => HandlerT master IO (Maybe (AuthId master))
-lambdaCmsMaybeAuthId = do
+lambdaCmsMaybeAuthId :: (MonadHandler m, HandlerSite m ~ master, LambdaCmsAdmin master)
+                     => m (Maybe (AuthId master))
+lambdaCmsMaybeAuthId = liftHandler $ do
     mauthId <- defaultMaybeAuthId
     maybe (return Nothing) maybeActiveAuthId mauthId
     where
@@ -277,7 +283,7 @@ canFor m murs theRoute method = case isAuthorizedTo m murs $ actionAllowedFor th
 --   ... @{r}
 -- @
 getCan :: LambdaCmsAdmin master
-       => HandlerT master IO (Route master -> ByteString -> Maybe (Route master))
+       => HandlerFor master (Route master -> ByteString -> Maybe (Route master))
 getCan = do
     mauthId <- maybeAuthId
     murs <- forM mauthId getUserRoles
@@ -299,7 +305,7 @@ defaultCoreAdminMenu tp =
 defaultAdminLayout :: ( Yesod s, YesodAuth s
                       , AuthId s ~ Key User, AuthEntity s ~ User
                       , LambdaCmsAdmin s)
-                   => WidgetT s IO () -> HandlerT s IO Html
+                   => WidgetFor s () -> HandlerFor s Html
 defaultAdminLayout widget = do
     auth      <- requireAuth
     mCurrentR <- getCurrentRoute
@@ -322,7 +328,7 @@ defaultAdminLayout widget = do
 defaultAdminAuthLayout :: ( Yesod s, YesodAuth s
                           , AuthId s ~ Key User, AuthEntity s ~ User
                           , LambdaCmsAdmin s)
-                       => WidgetT s IO () -> HandlerT s IO Html
+                       => WidgetFor s () -> HandlerFor s Html
 defaultAdminAuthLayout widget = do
     mmsg      <- getMessage
     logoRowId <- newIdent
@@ -333,7 +339,7 @@ defaultAdminAuthLayout widget = do
     withUrlRenderer $(hamletFile "templates/admin-auth-layout-wrapper.hamlet")
 
 adminImportsWidget :: (Yesod s, LambdaCmsAdmin s)
-                   => WidgetT s IO ()
+                   => WidgetFor s ()
 adminImportsWidget = do
     addStylesheet . coreR $ AdminStaticR $ CssAdminR NormalizeR
     addStylesheet . coreR $ AdminStaticR $ CssAdminR BootstrapCssR
@@ -342,9 +348,9 @@ adminImportsWidget = do
 
 -- | Shorcut for rendering a subsite Widget in the admin layout.
 adminLayoutSub :: LambdaCmsAdmin master
-                  => WidgetT sub IO ()
-                  -> HandlerT sub (HandlerT master IO) Html
-adminLayoutSub widget = widgetToParentWidget widget >>= lift . adminLayout
+                  => WidgetFor master ()
+                  -> SubHandlerFor sub master Html
+adminLayoutSub = liftHandler . adminLayout
 
 -- | Extension for bootstrap (give a name to input field).
 withName :: Text -> FieldSettings site -> FieldSettings site
@@ -355,7 +361,7 @@ withAttrs attrs fs = fs { fsAttrs = attrs }
 
 -- | Wrapper for humanReadableTimeI18N'. It uses Yesod's own i18n functionality.
 lambdaCmsHumanTimeLocale :: LambdaCmsAdmin master
-                         => HandlerT master IO HumanTimeLocale
+                         => HandlerFor master HumanTimeLocale
 lambdaCmsHumanTimeLocale = do
     langs <- languages
     y <- getYesod
@@ -395,15 +401,23 @@ translateUserLogs :: forall b master.
 translateUserLogs y msg u = map (id &&& messageFor) $ renderLanguages y
     where messageFor lang = renderMessage y [lang] . msg $ userName u
 
-logUser :: LambdaCmsAdmin master => User -> HandlerT master IO [(Text, Text)]
+logUser :: LambdaCmsAdmin master => User -> HandlerFor master [(Text, Text)]
 logUser user = do
     y <- getYesod
     method <- waiRequest >>= return . requestMethod
     return $ logMessage y method user
 
-logAction :: LambdaCmsAdmin master => [(Text, Text)] -> HandlerT master IO ()
+logAction :: LambdaCmsAdmin master => [(Text, Text)] -> HandlerFor master ()
 logAction messages = do
     actionLogUserId    <- requireAuthId
     actionLogCreatedAt <- liftIO getCurrentTime
     actionLogIdent     <- liftIO generateUUID
     mapM_ (\(actionLogLang, actionLogMessage) -> runDB . insert_ $ ActionLog {..}) messages
+
+-- | Redirect to a subsite route from within that subsite's handler.
+redirectSub :: Yesod master => Route sub -> SubHandlerFor sub master a
+redirectSub r = getRouteToParent >>= redirect . ($ r)
+
+-- | 'redirectUltDest' with a subsite route as fallback.
+redirectUltDestSub :: Yesod master => Route sub -> SubHandlerFor sub master a
+redirectUltDestSub r = getRouteToParent >>= redirectUltDest . ($ r)

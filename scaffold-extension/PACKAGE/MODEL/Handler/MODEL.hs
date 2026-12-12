@@ -27,14 +27,14 @@ get%MODEL%AdminEditR     :: %MODEL%Id -> %MODEL%Handler Html
 patch%MODEL%AdminEditR   :: %MODEL%Id -> %MODEL%Handler Html
 delete%MODEL%AdminEditR  :: %MODEL%Id -> %MODEL%Handler Html
 
-get%MODEL%AdminIndexR = lift $ do
+get%MODEL%AdminIndexR = liftHandler $ do
     can <- getCan
     (%LCC_MODEL%s :: [Entity %MODEL%]) <- runDB $ selectList [] []
     adminLayout $ do
         setTitleI Msg.%MODEL%Index
         $(widgetFile "index")
 
-get%MODEL%AdminNewR = lift $ do
+get%MODEL%AdminNewR = liftHandler $ do
     can <- getCan
     ct <- liftIO getCurrentTime
     (fWidget, enctype) <- generateFormPost $ %LCC_MODEL%Form Nothing ct
@@ -44,20 +44,20 @@ get%MODEL%AdminNewR = lift $ do
 
 post%MODEL%AdminNewR = do
     ct <- liftIO getCurrentTime
-    ((results, fWidget), enctype) <- lift . runFormPost $ %LCC_MODEL%Form Nothing ct
+    ((results, fWidget), enctype) <- liftHandler . runFormPost $ %LCC_MODEL%Form Nothing ct
     case results of
         FormSuccess %LCC_MODEL% -> do
-            _ <- lift . runDB $ insert %LCC_MODEL%
-            lift $ logAction =<< log%MODEL% %LCC_MODEL%
-            lift $ setMessageI Msg.SaveSuccess
-            redirect %MODEL%AdminIndexR
-        _ -> lift $ do
+            _ <- liftHandler . runDB $ insert %LCC_MODEL%
+            liftHandler $ logAction =<< log%MODEL% %LCC_MODEL%
+            liftHandler $ setMessageI Msg.SaveSuccess
+            redirectSub $ %MODEL%AdminIndexR
+        _ -> liftHandler $ do
             can <- getCan
             adminLayout $ do
                 setTitleI Msg.New%MODEL%
                 $(widgetFile "new")
 
-get%MODEL%AdminEditR %LCC_MODEL%Id = lift $ do
+get%MODEL%AdminEditR %LCC_MODEL%Id = liftHandler $ do
     %LCC_MODEL% <- runDB $ get404 %LCC_MODEL%Id
     can <- getCan
     ct <- liftIO getCurrentTime
@@ -67,27 +67,27 @@ get%MODEL%AdminEditR %LCC_MODEL%Id = lift $ do
         $(widgetFile "edit")
 
 patch%MODEL%AdminEditR %LCC_MODEL%Id = do
-    %LCC_MODEL% <- lift . runDB $ get404 %LCC_MODEL%Id
+    %LCC_MODEL% <- liftHandler . runDB $ get404 %LCC_MODEL%Id
     ct <- liftIO getCurrentTime
-    ((results, fWidget), enctype) <- lift . runFormPost $ %LCC_MODEL%Form (Just %LCC_MODEL%) ct
+    ((results, fWidget), enctype) <- liftHandler . runFormPost $ %LCC_MODEL%Form (Just %LCC_MODEL%) ct
     case results of
         FormSuccess new%MODEL% -> do
-            lift $ runDB $ replace %LCC_MODEL%Id new%MODEL%
-            lift $ logAction =<< log%MODEL% new%MODEL%
-            lift $ setMessageI Msg.UpdateSuccess
-            redirect $ %MODEL%AdminEditR %LCC_MODEL%Id
-        _ -> lift $ do
+            liftHandler $ runDB $ replace %LCC_MODEL%Id new%MODEL%
+            liftHandler $ logAction =<< log%MODEL% new%MODEL%
+            liftHandler $ setMessageI Msg.UpdateSuccess
+            redirectSub $ %MODEL%AdminEditR %LCC_MODEL%Id
+        _ -> liftHandler $ do
             can <- getCan
             adminLayout $ do
                 setTitleI Msg.Edit%MODEL%
                 $(widgetFile "edit")
 
 delete%MODEL%AdminEditR %LCC_MODEL%Id = do
-    %LCC_MODEL% <- lift . runDB $ get404 %LCC_MODEL%Id
-    lift $ logAction =<< log%MODEL% %LCC_MODEL%
-    lift . runDB $ delete %LCC_MODEL%Id
-    lift $ setMessageI Msg.DeleteSuccess
-    redirect %MODEL%AdminIndexR
+    %LCC_MODEL% <- liftHandler . runDB $ get404 %LCC_MODEL%Id
+    liftHandler $ logAction =<< log%MODEL% %LCC_MODEL%
+    _ <- liftHandler . runDB $ delete %LCC_MODEL%Id
+    liftHandler $ setMessageI Msg.DeleteSuccess
+    redirectSub $ %MODEL%AdminIndexR
 
 %LCC_MODEL%Form :: Maybe %MODEL% -> UTCTime -> %MODEL%Form %MODEL%
 %LCC_MODEL%Form m%MODEL% utct = renderBootstrap3 BootstrapBasicForm $ %MODEL%

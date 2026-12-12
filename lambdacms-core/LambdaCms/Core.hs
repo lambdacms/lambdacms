@@ -32,5 +32,5 @@ import           LambdaCms.Core.Models            as Export
 import           Network.Mail.Mime                as Export
 
 
-instance LambdaCmsAdmin master => YesodSubDispatch CoreAdmin (HandlerT master IO) where
+instance LambdaCmsAdmin master => YesodSubDispatch CoreAdmin master where
     yesodSubDispatch = $(mkYesodSubDispatch resourcesCoreAdmin)
